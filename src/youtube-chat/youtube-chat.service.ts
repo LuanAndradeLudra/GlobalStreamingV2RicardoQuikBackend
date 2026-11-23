@@ -60,6 +60,10 @@ interface ChatWorker {
   lastPageToken: string | undefined;
   isRunning: boolean;
   pollingIntervalMs: number;
+  // YouTube's first liveChatMessages.list call returns recent chat history.
+  // Messages published before this time belong to a previous giveaway.
+  acceptMessagesAfter: number;
+  giveawayId: string | null;
 }
 
 const POLL_LOCK_TTL_SECONDS = 120;
@@ -141,7 +145,13 @@ export class YouTubeChatService implements OnModuleInit, OnModuleDestroy {
       return;
     }
 
-    await this.startChatPolling(account.externalChannelId, account.accessToken, account.refreshToken);
+    await this.startChatPolling(
+      account.externalChannelId,
+      account.accessToken,
+      account.refreshToken,
+      openGiveaway.updatedAt,
+      openGiveaway.id,
+    );
   }
 
   async stopUser(userId: string): Promise<void> {
@@ -210,9 +220,21 @@ export class YouTubeChatService implements OnModuleInit, OnModuleDestroy {
     channelId: string,
     accessToken: string,
     refreshToken: string | null,
+    acceptMessagesAfter: Date,
+    giveawayId: string | null = null,
   ): Promise<void> {
-    if (this.workers.has(channelId)) {
-      this.logger.warn(`⚠️ [YouTube] Chat polling already running for channel ${channelId}`);
+    const cutoff = acceptMessagesAfter.getTime();
+    const existing = this.workers.get(channelId);
+    if (existing) {
+      // A new giveaway opened while this chat was still connected (winner window).
+      // Move the cutoff forward so the previous chat is not enrolled again.
+      if (giveawayId && existing.giveawayId !== giveawayId && cutoff > existing.acceptMessagesAfter) {
+        existing.giveawayId = giveawayId;
+        existing.acceptMessagesAfter = cutoff;
+        this.logger.log(
+          `⏭️ [YouTube] New giveaway ${giveawayId}: ignoring chat messages before ${acceptMessagesAfter.toISOString()}`,
+        );
+      }
       return;
     }
 
@@ -271,6 +293,8 @@ export class YouTubeChatService implements OnModuleInit, OnModuleDestroy {
       lastPageToken: undefined,
       isRunning: false,
       pollingIntervalMs: 10000,
+      acceptMessagesAfter: cutoff,
+      giveawayId,
     };
 
     this.workers.set(channelId, worker);
@@ -347,11 +371,22 @@ export class YouTubeChatService implements OnModuleInit, OnModuleDestroy {
         worker.pollingIntervalMs = pollingIntervalMs;
         worker.lastPageToken = response.data.nextPageToken;
 
-        if (messages.length > 0) {
-          this.logger.log(`📥 [YouTube] Received ${messages.length} messages for channel ${worker.channelId}`);
+        const freshMessages = messages.filter((message) => {
+          const publishedAt = Date.parse(message.snippet?.publishedAt || '');
+          return Number.isFinite(publishedAt) && publishedAt >= worker.acceptMessagesAfter;
+        });
+        const ignored = messages.length - freshMessages.length;
+
+        if (freshMessages.length > 0) {
+          this.logger.log(`📥 [YouTube] Received ${freshMessages.length} messages for channel ${worker.channelId}`);
+        }
+        if (ignored > 0) {
+          this.logger.log(
+            `⏭️ [YouTube] Ignored ${ignored} messages sent before the current giveaway on channel ${worker.channelId}`,
+          );
         }
 
-        for (const message of messages) {
+        for (const message of freshMessages) {
           await this.processChatMessage(worker.channelId, message);
         }
 
@@ -647,7 +682,7 @@ export class YouTubeChatService implements OnModuleInit, OnModuleDestroy {
       where: { userId, platform: ConnectedPlatform.YOUTUBE },
     });
     if (account?.refreshToken && !this.isPollingActive(account.externalChannelId)) {
-      await this.startChatPolling(account.externalChannelId, account.accessToken, account.refreshToken);
+      await this.startChatPolling(account.externalChannelId, account.accessToken, account.refreshToken, new Date());
     }
     this.scheduleStopUser(userId);
   }
