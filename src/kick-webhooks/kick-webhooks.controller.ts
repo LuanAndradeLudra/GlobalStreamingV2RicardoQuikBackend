@@ -82,7 +82,7 @@ export class KickWebhooksController {
     
     // Verify signature
     // Pass rawBody as Buffer to maintain exact bytes
-    const isValid = this.kickWebhooksService.verifySignature(
+    const isValid = await this.kickWebhooksService.verifySignature(
       messageId,
       timestamp,
       rawBody,

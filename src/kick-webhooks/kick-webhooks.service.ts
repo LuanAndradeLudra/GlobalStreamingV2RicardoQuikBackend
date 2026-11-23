@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import * as crypto from 'crypto';
+import axios from 'axios';
 import { PrismaService } from '../prisma/prisma.service';
 import { StreamGiveawayRedisService } from '../stream-giveaway-redis/stream-giveaway-redis.service';
 import { RealtimeGateway } from '../realtime-gateway/realtime-gateway.gateway';
@@ -12,15 +13,10 @@ import { DateRangeHelper } from '../utils/date-range.helper';
 @Injectable()
 export class KickWebhooksService {
   private readonly logger = new Logger(KickWebhooksService.name);
-  private readonly kickPublicKey = `-----BEGIN PUBLIC KEY-----
-MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAq/+l1WnlRrGSolDMA+A8
-6rAhMbQGmQ2SapVcGM3zq8ANXjnhDWocMqfWcTd95btDydITa10kDvHzw9WQOqp2
-MZI7ZyrfzJuz5nhTPCiJwTwnEtWft7nV14BYRDHvlfqPUaZ+1KR4OCaO/wWIk/rQ
-L/TjY0M70gse8rlBkbo2a8rKhu69RQTRsoaf4DVhDPEeSeI5jVrRDGAMGL3cGuyY
-6CLKGdjVEM78g3JfYOvDU/RvfqD7L89TZ3iN94jrmWdGz34JNlEI5hqK8dd7C5EF
-BEbZ5jgB8s8ReQV8H+MkuffjdAj3ajDDX3DOJMIut1lBrUVD1AaSrGCKHooWoL2e
-twIDAQAB
------END PUBLIC KEY-----`;
+  private readonly publicKeyUrl = 'https://api.kick.com/public/v1/public-key';
+  private readonly publicKeyTtlMs = 60 * 60 * 1000;
+  private publicKeyCache: { key: crypto.KeyObject; fetchedAt: number } | null = null;
+  private publicKeyFetch: Promise<crypto.KeyObject> | null = null;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -32,18 +28,60 @@ twIDAQAB
   ) {}
 
   /**
-   * Parse and validate the RSA public key
+   * Kick rotates this key. Fetch it from the public endpoint and cache it.
+   * https://docs.kick.com/events/webhook-security
    */
-  private getPublicKey(): crypto.KeyObject {
-    try {
-      return crypto.createPublicKey({
-        key: this.kickPublicKey,
-        format: 'pem',
-      });
-    } catch (error) {
-      this.logger.error('Failed to parse Kick public key:', error);
-      throw new Error('Invalid public key configuration');
+  private async getPublicKey(forceRefresh = false): Promise<crypto.KeyObject> {
+    const cached = this.publicKeyCache;
+    const cacheIsFresh =
+      cached !== null && Date.now() - cached.fetchedAt < this.publicKeyTtlMs;
+
+    if (!forceRefresh && cacheIsFresh) {
+      return cached.key;
     }
+
+    if (!forceRefresh && this.publicKeyFetch) {
+      return this.publicKeyFetch;
+    }
+
+    const pending = this.fetchPublicKey().finally(() => {
+      if (this.publicKeyFetch === pending) {
+        this.publicKeyFetch = null;
+      }
+    });
+    this.publicKeyFetch = pending;
+    return pending;
+  }
+
+  private async fetchPublicKey(): Promise<crypto.KeyObject> {
+    const response = await axios.get(this.publicKeyUrl, {
+      timeout: 10000,
+      headers: { Accept: 'application/json' },
+    });
+
+    const pem = response.data?.data?.public_key;
+    if (typeof pem !== 'string' || !pem.includes('BEGIN PUBLIC KEY')) {
+      throw new Error('Kick public key response did not include a PEM key');
+    }
+
+    const key = crypto.createPublicKey({
+      key: pem,
+      format: 'pem',
+    });
+    this.publicKeyCache = { key, fetchedAt: Date.now() };
+    this.logger.log('✅ [Signature] Kick public key loaded');
+    return key;
+  }
+
+  private verifyWithKey(
+    publicKey: crypto.KeyObject,
+    data: Buffer,
+    signature: Buffer,
+  ): boolean {
+    const verifier = crypto.createVerify('RSA-SHA256');
+    verifier.update(data);
+    verifier.end();
+    return verifier.verify(publicKey, signature);
   }
 
   /**
@@ -56,12 +94,12 @@ twIDAQAB
    * 
    * IMPORTANT: The rawBody must be exactly as received, without any modifications
    */
-  verifySignature(
+  async verifySignature(
     messageId: string,
     timestamp: string,
     rawBody: string | Buffer,
     signatureB64: string,
-  ): boolean {
+  ): Promise<boolean> {
     try {
       // Convert rawBody to Buffer if it's a string
       const rawBodyBuffer = typeof rawBody === 'string' 
@@ -75,15 +113,18 @@ twIDAQAB
       // Decode base64 signature
       const signature = Buffer.from(signatureB64, 'base64');
 
-      // Get public key
-      const publicKey = this.getPublicKey();
+      let publicKey = await this.getPublicKey();
+      let isValid = this.verifyWithKey(publicKey, data, signature);
 
-      // Verify signature using RSA-SHA256 (PKCS#1 v1.5)
-      const verifier = crypto.createVerify('RSA-SHA256');
-      verifier.update(data);
-      verifier.end();
-
-      const isValid = verifier.verify(publicKey, signature);
+      // A failed check can mean the cached key was rotated. Refresh once and retry,
+      // unless this key was just loaded — then the signature itself is invalid.
+      const justFetched =
+        this.publicKeyCache !== null &&
+        Date.now() - this.publicKeyCache.fetchedAt < 60_000;
+      if (!isValid && !justFetched) {
+        publicKey = await this.getPublicKey(true);
+        isValid = this.verifyWithKey(publicKey, data, signature);
+      }
 
       if (!isValid) {
         this.logger.error('❌ [Signature] Verification failed');
