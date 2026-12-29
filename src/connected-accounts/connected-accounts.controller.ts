@@ -1021,6 +1021,7 @@ export class ConnectedAccountsController {
         youtubeAccount.externalChannelId,
         youtubeAccount.accessToken,
         youtubeAccount.refreshToken,
+        new Date(),
       );
 
       return {
