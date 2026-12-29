@@ -8,7 +8,7 @@ import { UpsertVipIntegrationDto } from './dto/upsert-vip-integration.dto';
 import { VipWebhookDto } from './dto/vip-webhook.dto';
 import { parseExpiresAt } from './is-vip-expires-at';
 
-const DEFAULT_BONUS_TICKETS = 5;
+const DEFAULT_BONUS_TICKETS = 6;
 
 export interface VipIntegrationView {
   id: string;

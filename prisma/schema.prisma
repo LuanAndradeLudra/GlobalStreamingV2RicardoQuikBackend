@@ -674,7 +674,7 @@ model VipUser {
   platform         ConnectedPlatform // TWITCH
   platformUsername String            // Nick na Twitch, como foi digitado
   usernameKey      String            // Nick em minúsculas, usado para não duplicar
-  bonusTickets     Int               @default(5)
+  bonusTickets     Int               @default(6)
   expiresAt        DateTime?         // null = ativo até ser removido
   email            String?
   displayName      String?

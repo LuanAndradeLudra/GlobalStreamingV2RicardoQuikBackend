@@ -52,7 +52,7 @@ O sorteio compara o nick do chat com `platformUsername`, sem diferenciar maiúsc
 | `platformUsername` | Sim | Nick na Twitch, sem `@`. Até 100 caracteres. É a chave do cadastro |
 | `email` | Não | E-mail válido. Gravado em minúsculas |
 | `name` | Não | Nome. Até 200 caracteres |
-| `bonusTickets` | Não | Inteiro de 1 a 1000. Na criação, o padrão é 5. Se o campo for omitido numa atualização, o valor atual permanece |
+| `bonusTickets` | Não | Inteiro de 1 a 1000. Na criação, o padrão é 6. Se o campo for omitido numa atualização, o valor atual permanece |
 | `expiresAt` | Não | Data ISO 8601, ou `null` para ficar ativo até ser removido. Se o campo for omitido numa atualização, a data atual permanece |
 
 Um VIP vale no sorteio quando `expiresAt` é `null` ou está no futuro.
@@ -70,7 +70,7 @@ Qualquer VIP gravado por esta API fica com `source: "INTEGRATION"`, inclusive um
   "email": "fulano@email.com",
   "name": "Fulano Silva",
   "platformUsername": "fulano",
-  "bonusTickets": 5,
+  "bonusTickets": 6,
   "expiresAt": null
 }
 ```
@@ -83,7 +83,7 @@ Resposta `200`:
   "email": "fulano@email.com",
   "name": "Fulano Silva",
   "platformUsername": "fulano",
-  "bonusTickets": 5,
+  "bonusTickets": 6,
   "expiresAt": null,
   "source": "INTEGRATION",
   "createdAt": "2026-10-27T18:00:00.000Z",
@@ -132,7 +132,7 @@ Envia a lista inteira de VIPs ativos. O máximo é 1000 itens. Cada item segue a
       "email": "fulano@email.com",
       "name": "Fulano Silva",
       "platformUsername": "fulano",
-      "bonusTickets": 5,
+      "bonusTickets": 6,
       "expiresAt": null
     }
   ]
@@ -164,7 +164,7 @@ Ativar ou atualizar:
     "email": "fulano@email.com",
     "name": "Fulano Silva",
     "platformUsername": "fulano",
-    "bonusTickets": 5,
+    "bonusTickets": 6,
     "expiresAt": null
   }
 }
@@ -181,7 +181,7 @@ Resposta `200`:
     "email": "fulano@email.com",
     "name": "Fulano Silva",
     "platformUsername": "fulano",
-    "bonusTickets": 5,
+    "bonusTickets": 6,
     "expiresAt": null,
     "source": "INTEGRATION",
     "createdAt": "2026-10-27T18:00:00.000Z",

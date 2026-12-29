@@ -35,7 +35,7 @@ export class VipWebhookDataDto {
   @MaxLength(100)
   platformUsername: string;
 
-  @ApiPropertyOptional({ minimum: 1, maximum: 1000, example: 5 })
+  @ApiPropertyOptional({ minimum: 1, maximum: 1000, example: 6 })
   @IsOptional()
   @Type(() => Number)
   @IsInt()

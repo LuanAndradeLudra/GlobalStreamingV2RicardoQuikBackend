@@ -36,9 +36,9 @@ export class UpsertVipIntegrationDto {
   @ApiPropertyOptional({
     minimum: 1,
     maximum: 1000,
-    default: 5,
-    description: 'Tickets extras no sorteio. Se omitido, mantém o valor atual ou usa 5 na criação.',
-    example: 5,
+    default: 6,
+    description: 'Tickets extras no sorteio. Se omitido, mantém o valor atual ou usa 6 na criação.',
+    example: 6,
   })
   @IsOptional()
   @Type(() => Number)
